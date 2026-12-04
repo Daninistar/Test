@@ -14,3 +14,7 @@ gpu_temp_target_c = 95
 fps_target = 0             # 0 = sin objetivo; p.ej. 60 -> modo eficiencia (mismos FPS, menos vatios)
 slew_up_w_s = 4
 slew_down_w_s = 8
+
+[hp]
+thermal_mode = "performance"
+fan_curve = "juego"

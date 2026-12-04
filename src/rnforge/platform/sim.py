@@ -98,9 +98,14 @@ class SimMachine:
         v = max(0.65, v)
         return 4.0 + util * 19.0 * (mhz / 1000.0) * v * v
 
+    fan_frac: float | None = None              # set by the (fake) HP EC when fans are overridden
+
     def _fan_r(self) -> float:
-        # fan ramps between 50C and 85C heatsink
-        k = min(1.0, max(0.25, (self.t_hs - 45) / 35))
+        if self.fan_frac is not None:
+            k = min(1.1, max(0.2, self.fan_frac))
+        else:
+            # stock EC curve: same formula as FakeEc.auto_level (die temp 45..90 C)
+            k = min(1.0, max(0.25, (max(self.t_cpu, self.t_gpu) - 45) / 45))
         return self.r_hs_fan_max / k
 
     def step(self, dt: float) -> None:

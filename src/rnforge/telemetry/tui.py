@@ -23,6 +23,8 @@ def render_plain(d: Daemon) -> str:
                      f"P={_fmt(g.power_w, 'W', 1)} Tj={_fmt(g.junction_c, 'C', 1)} "
                      f"sclk={_fmt(g.sclk_mhz)} VRAM={_fmt(g.vram_used_mb)}/{_fmt(g.vram_total_mb)}MB "
                      f"FPS={_fmt(g.fps)}")
+    if s.fan_rpm:
+        lines.append(f"Ventiladores HP: CPU {s.fan_rpm[0]} rpm  GPU {s.fan_rpm[1]} rpm")
     if s.last:
         lines.append(f"árbitro: CPU {s.last.cpu.stapm_w}W  GPU {s.last.gpu_w}W  presupuesto {s.last.budget_w}W "
                      f"{' '.join(s.last.notes)}")
@@ -71,6 +73,8 @@ def make_rich_renderable(d: Daemon):
         ctl.add_row("Límite GPU", f"{s.last.gpu_w} W")
         ctl.add_row("Presupuesto", f"{s.last.budget_w} W  térmico x{s.last.thermal_scale} fps x{s.last.fps_scale}")
     ctl.add_row("Reversiones OEM", str(s.drift_reverts))
+    if s.fan_rpm:
+        ctl.add_row("Ventiladores", f"CPU {s.fan_rpm[0]} rpm · GPU {s.fan_rpm[1]} rpm")
     ev = "\n".join(s.events[-8:]) or "—"
     return Columns([
         Panel(cpu_t, title="Ryzen 5 7535HS"),

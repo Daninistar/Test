@@ -111,7 +111,34 @@ def run() -> list[Finding]:
          Finding("ok" if hw.gpu_match else "warn", "RX 6550M (Navi 24) detectada" if hw.gpu_match
                  else "RX 6550M no detectada (¿dGPU dormida en Windows o modo iGPU-only?)")]
     f += windows_checks(hw) if sys.platform == "win32" else linux_checks(hw)
+    f += hp_checks()
     f.append(Finding("info", "Consejo Navi 24",
                      "Sin codificador de vídeo ni AV1: graba/streamea con la 660M (AMF/VCN 3.1). "
                      "4 GB VRAM + PCIe x4: texturas en 'medio/alto', nunca 'ultra'."))
     return f
+
+
+def hp_checks() -> list[Finding]:
+    from .vendor.hp.victus import KNOWN_BOARDS, HpVictus, dmi, is_hp_gaming
+    d = dmi()
+    if not is_hp_gaming(d):
+        return [Finding("info", f"Portátil: {d.get('vendor') or '?'} {d.get('product') or ''}".strip())]
+    out = [Finding("ok", f"HP {d['product']} (placa {d['board'] or '?'})",
+                   KNOWN_BOARDS.get(d["board"].upper(), "placa no catalogada: se detecta por BIOS WMI"))]
+    v = HpVictus.detect()
+    if v is None:
+        out.append(Finding("warn", "Interfaz de ventiladores/modo térmico de HP no accesible",
+                           "Windows: ejecuta como administrador. Linux: tu kernel debe incluir tu placa en hp-wmi."))
+        return out
+    try:
+        info = v.info()
+    finally:
+        v.close(restore=False)
+    out.append(Finding("ok", "Modos térmicos HP: " + ", ".join(info.get("thermal_modes", []))))
+    fc = info.get("fan_control", info.get("fan_table"))
+    out.append(Finding("ok" if fc and not isinstance(fc, str) else "warn",
+                       f"Control de ventiladores: {'sí' if fc and not isinstance(fc, str) else 'no'}",
+                       f"rpm actuales {info.get('fan_rpm')}"))
+    if info.get("mux") is True:
+        out.append(Finding("info", "MUX gráfico disponible (modo solo-dGPU en la BIOS)"))
+    return out

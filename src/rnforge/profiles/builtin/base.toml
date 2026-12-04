@@ -27,3 +27,9 @@ game_mode = true
 
 [os.linux]
 governor = "powersave"          # con amd-pstate=active el governor 'powersave' + EPP es lo correcto
+
+# HP Victus 15 (BIOS WMI de HP / hp-wmi en Linux). Se ignora en otros portátiles.
+[hp]
+thermal_mode = "default"          # default | performance | quiet  (= Equilibrado/Rendimiento/Eco de OMEN Gaming Hub)
+fan_curve = "auto"                # auto (curva del EC) | max | silencioso | equilibrado | rendimiento | juego
+sync_bios_power_limits = false    # true = alinear PL1/PL2 del EC de HP con los límites de rnforge

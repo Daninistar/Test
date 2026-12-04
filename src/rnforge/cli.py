@@ -108,8 +108,11 @@ def cmd_apply(args) -> int:
         d.apply_profile(args.profile)
         for e in d.status.events:
             print(e)
+        if b.vendor is not None:
+            print("nota: el modo térmico de HP queda aplicado; las curvas de ventilador y el control "
+                  "adaptativo necesitan `rnforge daemon`")
     finally:
-        b.close()
+        b.close(restore_vendor=False)
     return 0
 
 
@@ -144,6 +147,7 @@ def cmd_daemon(args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        d.shutdown()
         b.close()
     for e in d.status.events[-15:]:
         print(e)
@@ -263,6 +267,58 @@ def cmd_simbench(args) -> int:
     return 0
 
 
+def cmd_hp(args) -> int:
+    from .vendor.hp.victus import HpVictus
+    if args.sim:
+        from .platform.sim import SimMachine
+        m = SimMachine()
+        v = HpVictus.simulated(m, clock=lambda: m.sim_time)
+    else:
+        v = HpVictus.detect()
+    if v is None:
+        print("No se detectó un HP Victus/OMEN con interfaz BIOS WMI accesible "
+              "(¿ejecutas como administrador/root?).")
+        return 1
+    keep = False
+    try:
+        if args.action == "info":
+            print(json.dumps(v.info(), indent=2, ensure_ascii=False, default=str))
+        elif args.action == "mode":
+            print("modo aplicado:", v.dev.set_thermal_mode(args.value[0]))
+            keep = True
+        elif args.action == "fans":
+            what = args.value[0]
+            if what == "max":
+                v.dev.set_max_fan(True)
+            else:
+                v.dev.set_fans_auto()
+            print(f"ventiladores: {what} (el firmware vuelve a automático a los 120 s sin el daemon)")
+            keep = True
+        elif args.action == "fanset":
+            cpu_rpm, gpu_rpm = int(args.value[0]), int(args.value[1])
+            table = v.dev.fan_table()
+            lo, hi = table.min_levels, table.max_levels
+            lv = (max(lo[0], min(hi[0], cpu_rpm // 100)), max(lo[1], min(hi[1], gpu_rpm // 100)))
+            end = time.monotonic() + args.hold
+            while True:
+                v.dev.set_fan_levels(*lv)          # re-arms the 120 s firmware timeout
+                print(f"ventiladores fijados a {lv[0] * 100}/{lv[1] * 100} rpm; leído: {v.dev.fan_rpm()}")
+                if time.monotonic() + 60 > end:
+                    break
+                time.sleep(60)
+            keep = args.hold == 0
+        elif args.action == "pl":
+            if args.value[0] == "reset":
+                v.dev.reset_cpu_power_limits()
+            else:
+                v.dev.set_cpu_power_limits(int(args.value[0]), int(args.value[1]))
+            print("PL1/PL2 del EC actualizados")
+            keep = True
+    finally:
+        v.close(restore=not keep)
+    return 0
+
+
 def cmd_gpu_pref(args) -> int:
     b = _backends(args)
     ok = b.os.set_gpu_preference(args.exe, args.pref)
@@ -354,6 +410,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--scenarios", nargs="+", default=["aaa_gpu_bound", "esports_cpu_bound", "capped_60"])
     sp.add_argument("--seconds", type=float, default=900); sp.add_argument("--warmup", type=float, default=300)
     sp.set_defaults(fn=cmd_simbench)
+
+    sp = sub.add_parser("hp", help="HP Victus: modo térmico, ventiladores, límites del EC")
+    sp.add_argument("action", choices=["info", "mode", "fans", "fanset", "pl"])
+    sp.add_argument("value", nargs="*", help="mode: performance|default|quiet · fans: auto|max · "
+                                              "fanset: RPM_CPU RPM_GPU · pl: PL1 PL2 | reset")
+    sp.add_argument("--hold", type=float, default=0, help="fanset: mantener N segundos (keep-alive)")
+    sim_arg(sp); sp.set_defaults(fn=cmd_hp)
 
     sp = sub.add_parser("gpu-pref", help="asigna GPU a un ejecutable (Windows)")
     sp.add_argument("exe"); sp.add_argument("pref", choices=["auto", "power_saving", "high_performance"])

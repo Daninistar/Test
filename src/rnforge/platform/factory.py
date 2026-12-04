@@ -42,22 +42,41 @@ class Backends:
     gpu: GpuBackend
     os: OsTuner
     machine: object | None = None       # SimMachine when simulating
+    vendor: object | None = None        # laptop-specific layer (HpVictus)
 
-    def close(self) -> None:
+    def close(self, restore_vendor: bool = True) -> None:
         self.cpu.close()
         self.gpu.close()
+        if self.vendor is not None:
+            self.vendor.close(restore=restore_vendor)
 
     def describe(self) -> dict:
         return {"cpu": self.cpu.name, "gpu": self.gpu.name, "os": self.os.name,
-                "simulated": self.machine is not None}
+                "vendor": getattr(self.vendor, "name", None), "simulated": self.machine is not None}
 
 
-def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: bool = False) -> Backends:
+def _vendor(readonly: bool):
+    if readonly:
+        return None
+    try:
+        from ..vendor.hp.victus import HpVictus
+        return HpVictus.detect()
+    except Exception as e:  # never let vendor detection break the optimizer
+        log.warning("detección de fabricante fallida: %s", e)
+        return None
+
+
+def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: bool = False,
+                  sim_vendor: bool = True) -> Backends:
     if sim:
         from .sim import WORKLOADS, SimCpu, SimGpu, SimMachine
         m = SimMachine()
         m.workload = WORKLOADS[scenario]
-        return Backends(SimCpu(m), SimGpu(m), NullOs(), m)
+        vendor = None
+        if sim_vendor:
+            from ..vendor.hp.victus import HpVictus
+            vendor = HpVictus.simulated(m, clock=lambda: m.sim_time)
+        return Backends(SimCpu(m), SimGpu(m), NullOs(), m, vendor)
 
     cpu: CpuBackend
     gpu: GpuBackend = NullGpu()
@@ -89,4 +108,4 @@ def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: 
             log.warning("amdgpu sysfs no disponible (%s)", e)
         from .linux_os import LinuxOsTuner
         os_t = LinuxOsTuner() if not readonly else NullOs()
-    return Backends(cpu, gpu, os_t)
+    return Backends(cpu, gpu, os_t, vendor=_vendor(readonly))

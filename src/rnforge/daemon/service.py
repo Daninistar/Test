@@ -52,6 +52,7 @@ class Status:
     safe_mode: str | None = None
     drift_reverts: int = 0
     emergencies: int = 0
+    fan_rpm: tuple[int, int] | None = None
     events: list[str] = field(default_factory=list)
     last: ArbiterOutput | None = None
     cpu: CpuTelemetry | None = None
@@ -153,6 +154,13 @@ class Daemon:
         if os_prof:
             self._try(lambda: b.os.apply(os_prof))
 
+        # --- laptop vendor layer (HP Victus): thermal mode goes BEFORE the SMU
+        # limits, because switching the EC mode makes it rewrite STAPM/PPT.
+        if b.vendor is not None:
+            vsp = P.cpu_setpoint(prof)
+            for e in self._try(lambda: b.vendor.apply(prof.get("hp", {}), vsp)) or []:
+                self.status.event(e, now)
+
         # --- power: adaptive or static
         acfg = P.arbiter_config(prof)
         if acfg:
@@ -214,8 +222,12 @@ class Daemon:
 
         if resumed:
             self.status.event("reanudación tras suspensión detectada: reaplicando todo", now)
+            if b.vendor is not None:
+                self._try(b.vendor.reapply_mode)
+        applied_now = False
         if want != self.status.profile or game_changed or resumed:
             self.apply_profile(want, rule, now)
+            applied_now = True
             if match and game_changed:
                 self._on_game_start(match, now)
             elif not match and game_changed:
@@ -244,11 +256,16 @@ class Daemon:
                 self._try(lambda: b.gpu.set_power_limit_w(out.gpu_w))
                 self._last_apply = now
                 self.status.last = out
-        else:
+        elif not applied_now:      # telemetry of this tick predates the new limits
             self._enforce_static(cpu, now)
 
         self._safety(cpu, gpu, now)
         self._diagnostics(cpu, gpu, state, now)
+        if b.vendor is not None:
+            for e in self._try(lambda: b.vendor.tick(cpu.tctl_c, gpu.junction_c if gpu.active else None,
+                                                     now, dt)) or []:
+                self.status.event(e, now)
+            self.status.fan_rpm = b.vendor.fan_rpm
 
         if self._risky_armed_at is not None and now - self._risky_armed_at >= STABILITY_CONFIRM_S:
             self.sentinel.disarm()
@@ -258,7 +275,7 @@ class Daemon:
         if self._log_fh:
             rec = {"t": round(now, 2), "profile": self.status.profile, "state": state.value,
                    "cpu": {k: v for k, v in cpu.to_dict().items() if k not in ("core_v", "core_w")},
-                   "gpu": gpu.to_dict()}
+                   "gpu": gpu.to_dict(), "fan_rpm": self.status.fan_rpm}
             if self.status.last:
                 rec["setpoint"] = {"cpu_w": self.status.last.cpu.stapm_w, "gpu_w": self.status.last.gpu_w,
                                    "budget": self.status.last.budget_w, "notes": self.status.last.notes}
@@ -276,6 +293,10 @@ class Daemon:
                               f"{sp.stapm_w} W (#{self.status.drift_reverts})", now)
             self._try(lambda: self.b.cpu.apply_power(sp))
             self._last_apply = now
+            if (self.status.drift_reverts == 5 and self.b.vendor is not None
+                    and not self.profile.get("hp", {}).get("sync_bios_power_limits")):
+                self.status.event("consejo: el EC de HP sigue imponiendo sus límites; prueba "
+                                  "`sync_bios_power_limits = true` en la sección [hp] del perfil", now)
         elif now - self._last_apply >= REFRESH_EVERY_S:
             self._try(lambda: self.b.cpu.apply_power(sp))
             self._last_apply = now
@@ -290,6 +311,8 @@ class Daemon:
                               f"límites mínimos durante {EMERGENCY_HOLD_S:.0f}s", now)
             self._try(lambda: self.b.cpu.apply_power(CpuPowerSetpoint(20, 25, 30, tctl_c=85)))
             self._try(lambda: self.b.gpu.set_power_limit_w(40))
+            if self.b.vendor is not None:
+                self._try(self.b.vendor.emergency)
             if self.arbiter:
                 self.arbiter.thermal.reset(integral=-0.3)
 
@@ -338,4 +361,13 @@ class Daemon:
         finally:
             self._on_game_stop(self.clock())
             if self._log_fh:
-                self._log_fh.close()
+                self._log_fh.flush()
+
+    def shutdown(self) -> None:
+        """Hand control back to the firmware (fans auto, BIOS limits default)."""
+        self._on_game_stop(self.clock())
+        if self.b.vendor is not None:
+            self._try(self.b.vendor.restore)
+        if self._log_fh:
+            self._log_fh.close()
+            self._log_fh = None

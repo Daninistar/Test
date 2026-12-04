@@ -36,7 +36,7 @@ def list_profiles() -> dict[str, str]:
     out: dict[str, str] = {}
     for d in reversed(_search_dirs()):
         for f in sorted(d.glob("*.toml")):
-            if f.stem == "games":
+            if f.stem in ("games", "fan_curves"):
                 continue
             try:
                 data = tomllib.loads(f.read_text(encoding="utf-8"))
@@ -111,6 +111,11 @@ def validate(p: dict) -> list[str]:
     clamp(gpu, "power_w", glim.power_w, "gpu.power_w")
     clamp(gpu, "sclk_max_mhz", glim.sclk_mhz, "gpu.sclk_max_mhz")
     clamp(gpu, "vddgfx_offset_mv", glim.vddgfx_offset_mv, "gpu.vddgfx_offset_mv")
+
+    hp = p.get("hp", {})
+    if hp.get("thermal_mode") not in (None, "default", "performance", "quiet", "cool"):
+        warn.append(f"hp.thermal_mode '{hp['thermal_mode']}' inválido -> default")
+        hp["thermal_mode"] = "default"
 
     ad = p.setdefault("adaptive", {})
     if ad.get("enabled"):

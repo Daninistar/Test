@@ -28,3 +28,7 @@ boost = false
 platform_profile = "low-power"
 pcie_aspm = "powersupersave"
 igpu_dpm = "low"
+
+[hp]
+thermal_mode = "quiet"
+fan_curve = "silencioso"

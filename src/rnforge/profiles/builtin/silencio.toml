@@ -20,3 +20,7 @@ pcie_aspm = "moderate"
 [os.linux]
 epp = "balance_power"
 platform_profile = "quiet"
+
+[hp]
+thermal_mode = "quiet"
+fan_curve = "silencioso"

@@ -97,6 +97,52 @@ Orden recomendado: `diagnose` → `tune-co` → `tune-gpu` → `daemon`. Los per
 
 Crea los tuyos en `%APPDATA%\rnforge\profiles\` o `~/.config/rnforge/profiles/` con `inherits = "adaptativo"`. Reglas por juego en `games.toml` (perfil, GPU, `fps_target`, RSR/AFMF…).
 
+## HP Victus 15 (fb1xxx / fb0xxx)
+
+rnforge habla directamente con la **BIOS WMI de HP** (la misma interfaz que usan OMEN Gaming Hub, el driver `hp-wmi` de Linux y OmenMon), así que no hace falta tener Gaming Hub abierto:
+
+| Función | Windows | Linux |
+|---|---|---|
+| Modo térmico del EC (Eco/Equilibrado/Rendimiento) | `root\wmi` → `hpqBIntM`, comando `0x20008` tipo `0x1A` | `platform_profile` |
+| Curvas de ventilador propias (CPU+GPU) | niveles `0x2E` + keepalive | `hwmon` "hp" → `pwm1_enable`/`pwm1` (si tu placa está en hp-wmi) |
+| Ventilador al máximo | `0x27` | `pwm1_enable=0` |
+| PL1/PL2 del EC (opcional) | `0x29` | — |
+| rpm de ventiladores | `0x2D` | `fan*_input` |
+
+Cómo encaja con el resto:
+
+1. **Primero el modo térmico, después RyzenAdj.** Al cambiar de modo el EC reescribe su tabla de PL1/PL2; rnforge lo aplica antes y luego impone sus propios límites del SMU, así que no se "pisan".
+2. **Curvas de ventilador** en `profiles/builtin/fan_curves.toml` (`silencioso`, `equilibrado`, `rendimiento`, `juego`): puntos `[temperatura, %]` para CPU (Tctl) y GPU (hotspot), con histéresis, rampa limitada y acoplamiento entre ambos (comparten heatpipes). El % se mapea entre el mínimo y el máximo de la tabla de ventiladores que reporta *tu* BIOS.
+3. **Keepalive:** el firmware vuelve los ventiladores a automático si pasan **120 s** sin comandos; el daemon reenvía cada ≤90 s. Si rnforge se cierra o se cuelga, el portátil vuelve solo a su control de fábrica (failsafe).
+4. **Emergencia:** CPU ≥ 95 °C o GPU ≥ 105 °C → ventilador al máximo hasta bajar 10 °C, además del recorte de potencia.
+5. Al salir del daemon se restaura el modo automático de ventiladores.
+
+En cada perfil (sección `[hp]`):
+
+```toml
+[hp]
+thermal_mode = "performance"     # default | performance | quiet | cool  (V1 no tiene quiet → cae a default)
+fan_curve = "juego"              # auto | max | silencioso | equilibrado | rendimiento | juego | <tu curva>
+sync_bios_power_limits = false   # true: escribe también PL1/PL2 en el EC (útil si el EC revierte el STAPM)
+```
+
+Perfiles: `bateria`/`silencio` → quiet + silencioso, `equilibrado` → default + equilibrado, `rendimiento` → performance + rendimiento, `adaptativo`/`esports`/`aaa` → performance + juego.
+
+```bash
+rnforge hp info                  # placa, versión de política térmica, modos, tabla y rpm de ventiladores, MUX
+rnforge hp mode performance
+rnforge hp fans auto|max
+rnforge hp fanset 45 50 --hold   # niveles fijos (x100 rpm); --hold mantiene el keepalive
+rnforge hp pl 45 54              # PL1/PL2 del EC;  rnforge hp pl reset
+rnforge daemon --sim aaa_gpu_bound   # todo lo anterior funciona también con --sim (EC emulado)
+```
+
+Simulación, AAA limitado por GPU (Tctl medio / rpm): `auto` 74.4 °C / 4762 · `juego` 72.7 °C / 4918 · `silencioso` 77.9 °C / 4149 · `max` 66.9 °C / 6000.
+
+Notas sobre placas: la Victus 15-fb0xxx (placa **8A3D**) está en el driver `hp-wmi` del kernel. Para la **fb1xxx** (7535HS + RX 6550M) el ID **8C30** sale de un único informe público y **no está confirmado**: en Windows da igual (se detecta por la propia BIOS WMI), pero en Linux el control manual de ventiladores solo existe si tu kernel incluye tu placa. Ejecuta `rnforge hp info` o `rnforge diagnose` y mira el ID. Los modos GPU de HP (cTGP/PPAB) son exclusivos de NVIDIA y no se usan con la RX 6550M.
+
+En Windows hay que ejecutar como administrador. rnforge **no** usa WinRing0 (driver vulnerable, CVE-2020-14979, bloqueado por Defender).
+
 ## Simulador
 
 Todo el sistema de control se puede probar sin tocar hardware: un modelo térmico de portátil con disipador compartido, STAPM como media exponencial, DVFS, Curve Optimizer con límite de estabilidad oculto por núcleo, y desbordamiento de VRAM por PCIe x4.
@@ -133,18 +179,19 @@ src/rnforge/
   platform/sim.py        simulador físico
   control/               PID, clasificador de cuello de botella, árbitro
   daemon/                bucle principal, detección de juegos, drift, suspensión, emergencias
+  vendor/hp/             BIOS WMI de HP (modo térmico, ventiladores, PL del EC), servidor PowerShell, curvas, hp-wmi Linux
   tuning/                Curve Optimizer, undervolt GPU, estrés autoverificado, errores WHEA/MCE, calibración
   profiles/builtin/      perfiles TOML + games.toml
 native/adlxbridge/       puente C++ a AMD ADLX
 ```
 
-Tests: `pip install -e .[dev] && pytest` (34 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner).
+Tests: `pip install -e .[dev] && pytest` (48 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner, protocolo BIOS de HP, curvas y keepalive de ventiladores).
 
 ## Estado y limitaciones (honestas)
 
 - Desarrollado y probado en **simulación** y con tests; **no** se ha ejecutado aún en un 7535HS + 6550M real. Empieza por `diagnose`, `status` y `apply equilibrado` antes de `extremo` o de los tuners.
 - `adlxbridge` se ha comprobado sintácticamente contra las cabeceras oficiales de ADLX, pero hay que compilarlo en Windows con MSVC.
 - Algunos fabricantes bloquean o sobrescriben límites desde la BIOS/EC; rnforge los reafirma, pero no puede saltarse un bloqueo de firmware.
-- El control de ventiladores depende del EC de cada marca (HP, Lenovo, ASUS…) y no está incluido; `platform_profile` en Linux sí cambia el modo del fabricante.
+- El control de ventiladores solo está implementado para **HP Victus/OMEN** (ver arriba) y no se ha probado aún en una Victus 15 real; en otras marcas `platform_profile` en Linux sí cambia el modo del fabricante.
 
-Basado en: [FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj), [AMD ADLX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX), [amkillam/ryzen_smu](https://github.com/amkillam/ryzen_smu), documentación de amdgpu y amd-pstate del kernel Linux.
+Basado en: [hp-wmi del kernel Linux](https://github.com/torvalds/linux/blob/master/drivers/platform/x86/hp/hp-wmi.c), [OmenMon](https://github.com/OmenMon/OmenMon), [FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj), [AMD ADLX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX), [amkillam/ryzen_smu](https://github.com/amkillam/ryzen_smu), documentación de amdgpu y amd-pstate del kernel Linux.

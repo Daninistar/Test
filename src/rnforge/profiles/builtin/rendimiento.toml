@@ -25,3 +25,7 @@ epp = "performance"
 boost = true
 platform_profile = "performance"
 pcie_aspm = "performance"
+
+[hp]
+thermal_mode = "performance"
+fan_curve = "rendimiento"
