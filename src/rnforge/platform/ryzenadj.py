@@ -76,6 +76,9 @@ def _candidate_paths() -> list[Path]:
              Path("/usr/lib"), Path("/usr/lib64"),
              Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "rnforge" / "ryzenadj"]
     paths = [Path(env)] if env else []
+    vend = here / "vendor" / "ryzenadj"
+    if vend.is_dir():                       # release zips unpack into a sub-folder
+        dirs += sorted({p.parent for n in names for p in vend.rglob(n)})
     for d in dirs:
         for n in names:
             paths.append(d / n)

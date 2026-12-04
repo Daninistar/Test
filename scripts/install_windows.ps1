@@ -1,5 +1,7 @@
 # rnforge - instalador para Windows 10/11 (ejecutar en PowerShell como Administrador)
-#   Set-ExecutionPolicy -Scope Process Bypass; .\scripts\install_windows.ps1
+#   cd C:\rnforge            (la carpeta del proyecto, NO C:\Windows\system32)
+#   Set-ExecutionPolicy -Scope Process Bypass -Force
+#   .\scripts\install_windows.ps1
 param(
     [switch]$NoTask,          # no registrar la tarea programada
     [switch]$SkipBridge       # no compilar adlxbridge (sin control de la RX 6550M)
@@ -30,6 +32,7 @@ Expand-Archive $zip -DestinationPath $dst
 $dll = Get-ChildItem -Recurse $dst -Filter libryzenadj.dll | Select-Object -First 1
 if (-not $dll) { throw "libryzenadj.dll no encontrada en el release" }
 [Environment]::SetEnvironmentVariable("RNFORGE_RYZENADJ", $dll.FullName, "Machine")
+$env:RNFORGE_RYZENADJ = $dll.FullName
 Write-Host "    $($dll.FullName)"
 if (Get-ChildItem -Recurse $dst -Filter "WinRing0*" -ErrorAction SilentlyContinue) {
     Write-Warning "Este release de RyzenAdj incluye el driver WinRing0 para acceder al SMU. Microsoft Defender
@@ -41,9 +44,12 @@ leer telemetria de CPU y aplicar los ajustes de Windows/GPU."
 if (-not $SkipBridge) {
     Write-Host "==> AMD ADLX SDK + adlxbridge"
     $adlx = Join-Path $Vendor "ADLX"
-    if (-not (Test-Path $adlx)) { git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX $adlx }
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if (-not (Test-Path $adlx) -and $git) { git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX $adlx }
     $cmake = Get-Command cmake -ErrorAction SilentlyContinue
-    if ($cmake) {
+    if (-not (Test-Path $adlx)) {
+        Write-Warning "git no encontrado: no se pudo descargar ADLX (winget install Git.Git). Sin adlxbridge no hay control de la RX 6550M."
+    } elseif ($cmake) {
         $src = Join-Path $Root "native\adlxbridge"
         cmake -S $src -B "$src\build" -DADLX_ROOT="$adlx"
         cmake --build "$src\build" --config Release
@@ -67,4 +73,7 @@ if (-not $NoTask) {
     Write-Host "    Tarea 'rnforge' registrada. Iniciala ya con: Start-ScheduledTask rnforge"
 }
 
-Write-Host "`nListo. Siguiente paso: rnforge diagnose"
+Write-Host "`nListo. Siguiente paso (en esta misma ventana):"
+Write-Host "    python -m rnforge diagnose"
+Write-Host "    python -m rnforge hp info"
+Write-Host "(el comando corto 'rnforge' funciona al abrir una ventana nueva de PowerShell)"

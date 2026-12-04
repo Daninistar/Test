@@ -49,12 +49,19 @@ CPU y GPU comparten heat-pipes. Cada vatio que gasta el componente que **no** es
 
 ## Instalación
 
-**Windows 10/11** (PowerShell como administrador):
+**Windows 10/11** (PowerShell como administrador). Requisitos: Python 3.11+ (`winget install Python.Python.3.12`) y, para controlar la RX 6550M, Git + Visual Studio Build Tools con C++ y CMake.
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
+# 1. Descargar el proyecto a C:\rnforge (si el repo es privado, descarga el ZIP desde GitHub con el navegador: Code -> Download ZIP)
+Invoke-WebRequest https://github.com/Daninistar/Test/archive/refs/heads/main.zip -OutFile $env:TEMP\rnforge.zip
+Expand-Archive $env:TEMP\rnforge.zip -DestinationPath $env:TEMP\rnforge-src -Force
+Move-Item $env:TEMP\rnforge-src\* C:\rnforge
+# 2. Instalar (desde la carpeta del proyecto, no desde C:\Windows\system32)
+cd C:\rnforge
+Set-ExecutionPolicy -Scope Process Bypass -Force
 .\scripts\install_windows.ps1
-rnforge diagnose
+python -m rnforge diagnose
 ```
+No borres ni muevas `C:\rnforge` después: la instalación apunta a esa carpeta.
 Descarga RyzenAdj, clona el SDK ADLX, compila `adlxbridge.exe` (necesita Visual Studio Build Tools con C++ y CMake) y registra una tarea programada al iniciar sesión.
 
 > ⚠️ RyzenAdj en Windows usa el driver WinRing0, que Microsoft Defender marca como `VulnerableDriver:WinNT/Winring0` (CVE-2020-14979). Permitirlo es un riesgo real; sin él, rnforge sigue aplicando los ajustes de Windows y GPU pero no los límites/CO de la CPU.
