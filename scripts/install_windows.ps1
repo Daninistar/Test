@@ -4,7 +4,8 @@
 #   .\scripts\install_windows.ps1
 param(
     [switch]$NoTask,          # no registrar la tarea programada
-    [switch]$SkipBridge       # no compilar adlxbridge (sin control de la RX 6550M)
+    [switch]$SkipBridge,      # no instalar adlxbridge (sin control de la RX 6550M)
+    [switch]$BuildBridge      # compilar adlxbridge con MSVC en vez de usar el precompilado
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -41,14 +42,19 @@ lo detecta como 'VulnerableDriver:WinNT/Winring0' (CVE-2020-14979). Permitirlo e
 leer telemetria de CPU y aplicar los ajustes de Windows/GPU."
 }
 
-if (-not $SkipBridge) {
-    Write-Host "==> AMD ADLX SDK + adlxbridge"
+$prebuilt = Join-Path $Root "native\adlxbridge\prebuilt\adlxbridge.exe"
+if (-not $SkipBridge -and -not $BuildBridge -and (Test-Path $prebuilt)) {
+    Write-Host "==> adlxbridge (precompilado, no necesita Visual Studio)"
+    Copy-Item $prebuilt $Vendor -Force
+    Write-Host "    $(Join-Path $Vendor 'adlxbridge.exe')"
+} elseif (-not $SkipBridge) {
+    Write-Host "==> AMD ADLX SDK + adlxbridge (compilando con MSVC)"
     $adlx = Join-Path $Vendor "ADLX"
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not (Test-Path $adlx) -and $git) { git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX $adlx }
     $cmake = Get-Command cmake -ErrorAction SilentlyContinue
     if (-not (Test-Path $adlx)) {
-        Write-Warning "git no encontrado: no se pudo descargar ADLX (winget install Git.Git). Sin adlxbridge no hay control de la RX 6550M."
+        Write-Warning "git no encontrado: no se pudo descargar ADLX (winget install Git.Git)."
     } elseif ($cmake) {
         $src = Join-Path $Root "native\adlxbridge"
         cmake -S $src -B "$src\build" -DADLX_ROOT="$adlx"
@@ -56,7 +62,7 @@ if (-not $SkipBridge) {
         Copy-Item "$src\build\Release\adlxbridge.exe" $Vendor -Force
         Write-Host "    adlxbridge.exe listo"
     } else {
-        Write-Warning "cmake/Visual Studio Build Tools no encontrados: instala 'Desktop development with C++' y vuelve a ejecutar."
+        Write-Warning "cmake/Visual Studio Build Tools no encontrados (solo hacen falta con -BuildBridge)."
     }
 }
 

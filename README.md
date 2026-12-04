@@ -49,7 +49,7 @@ CPU y GPU comparten heat-pipes. Cada vatio que gasta el componente que **no** es
 
 ## Instalación
 
-**Windows 10/11** (PowerShell como administrador). Requisitos: Python 3.11+ (`winget install Python.Python.3.12`) y, para controlar la RX 6550M, Git + Visual Studio Build Tools con C++ y CMake.
+**Windows 10/11** (PowerShell como administrador). Requisito: Python 3.11+ (`winget install Python.Python.3.12`). **No hace falta Visual Studio**: `adlxbridge.exe` va precompilado en `native/adlxbridge/prebuilt/` (si prefieres compilarlo tú: `-BuildBridge` con VS Build Tools, o `build_mingw.sh` desde WSL/Linux).
 ```powershell
 # 1. Descargar el proyecto a C:\rnforge (si el repo es privado, descarga el ZIP desde GitHub con el navegador: Code -> Download ZIP)
 Invoke-WebRequest https://github.com/Daninistar/Test/archive/refs/heads/main.zip -OutFile $env:TEMP\rnforge.zip
@@ -62,7 +62,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 python -m rnforge diagnose
 ```
 No borres ni muevas `C:\rnforge` después: la instalación apunta a esa carpeta.
-Descarga RyzenAdj, clona el SDK ADLX, compila `adlxbridge.exe` (necesita Visual Studio Build Tools con C++ y CMake) y registra una tarea programada al iniciar sesión.
+Instala las dependencias de Python, descarga RyzenAdj, copia `adlxbridge.exe` y registra una tarea programada al iniciar sesión.
 
 > ⚠️ RyzenAdj en Windows usa el driver WinRing0, que Microsoft Defender marca como `VulnerableDriver:WinNT/Winring0` (CVE-2020-14979). Permitirlo es un riesgo real; sin él, rnforge sigue aplicando los ajustes de Windows y GPU pero no los límites/CO de la CPU.
 
@@ -197,7 +197,7 @@ Tests: `pip install -e .[dev] && pytest` (48 tests: codificación CO, parseo de 
 ## Estado y limitaciones (honestas)
 
 - Desarrollado y probado en **simulación** y con tests; **no** se ha ejecutado aún en un 7535HS + 6550M real. Empieza por `diagnose`, `status` y `apply equilibrado` antes de `extremo` o de los tuners.
-- `adlxbridge` se ha comprobado sintácticamente contra las cabeceras oficiales de ADLX, pero hay que compilarlo en Windows con MSVC.
+- `adlxbridge.exe` se distribuye compilado con MinGW-w64 contra el SDK oficial de ADLX; no se ha probado aún con una RX 6550M real.
 - Algunos fabricantes bloquean o sobrescriben límites desde la BIOS/EC; rnforge los reafirma, pero no puede saltarse un bloqueo de firmware.
 - El control de ventiladores solo está implementado para **HP Victus/OMEN** (ver arriba) y no se ha probado aún en una Victus 15 real; en otras marcas `platform_profile` en Linux sí cambia el modo del fabricante.
 
