@@ -1,0 +1,17 @@
+[Unit]
+Description=rnforge - optimizador adaptativo Ryzen 5 7535HS + RX 6550M
+After=multi-user.target power-profiles-daemon.service tuned.service
+# power-profiles-daemon / tuned / TLP / auto-cpufreq también tocan EPP y platform_profile:
+# desactívalos para que no peleen con rnforge.
+Conflicts=power-profiles-daemon.service tuned.service auto-cpufreq.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rnforge daemon --log /var/lib/rnforge/telemetry.jsonl
+Restart=on-failure
+RestartSec=5
+Nice=-5
+# El SMU olvida límites y Curve Optimizer al suspender: el daemon lo detecta y reaplica.
+
+[Install]
+WantedBy=multi-user.target

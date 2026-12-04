@@ -1,0 +1,16 @@
+[profile]
+inherits = "base"
+description = "Equilibrado: TDP de fábrica (35 W) con undervolt aplicado -> más rendimiento por vatio"
+
+[gpu]
+power_w = 65
+
+[os.windows]
+epp = 33
+boost_mode = "efficient_aggressive"
+core_parking_min = 50
+pcie_aspm = "moderate"
+
+[os.linux]
+epp = "balance_performance"
+platform_profile = "balanced"

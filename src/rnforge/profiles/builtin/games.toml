@@ -1,0 +1,56 @@
+# Reglas por juego. `match` compara con el nombre del ejecutable (sin distinguir mayúsculas).
+# profile: perfil a aplicar mientras el juego está en primer plano (Windows) o ejecutándose (Linux).
+# gpu: "high_performance" -> RX 6550M ; "power_saving" -> Radeon 660M (registro UserGpuPreferences).
+# features: ajustes 3D de ADLX solo para este juego. fps_target: modo eficiencia.
+
+[[game]]
+match = ["cs2.exe", "cs2"]
+profile = "esports"
+gpu = "high_performance"
+
+[[game]]
+match = ["valorant-win64-shipping.exe"]
+profile = "esports"
+gpu = "high_performance"
+
+[[game]]
+match = ["league of legends.exe"]
+profile = "esports"
+gpu = "high_performance"
+fps_target = 144
+
+[[game]]
+match = ["fortniteclient-win64-shipping.exe"]
+profile = "esports"
+gpu = "high_performance"
+
+[[game]]
+match = ["cyberpunk2077.exe"]
+profile = "aaa"
+gpu = "high_performance"
+fps_target = 60
+features = { rsr = true, rsr_sharp = 80, afmf = true }
+
+[[game]]
+match = ["eldenring.exe"]
+profile = "aaa"
+gpu = "high_performance"
+fps_target = 60            # el juego ya limita a 60: el resto del presupuesto es calor inútil
+
+[[game]]
+match = ["gta5.exe", "gta5_enhanced.exe"]
+profile = "aaa"
+gpu = "high_performance"
+
+[[game]]
+match = ["rdr2.exe"]
+profile = "aaa"
+gpu = "high_performance"
+features = { rsr = true, rsr_sharp = 75 }
+
+# Apps que deben ir SIEMPRE a la iGPU 660M: la RX 6550M (Navi 24) no tiene codificador de vídeo
+# ni decodificación AV1; la 660M (VCN 3.1) sí. Además la dGPU puede dormir (D3cold) -> más batería.
+[[game]]
+match = ["obs64.exe", "discord.exe", "chrome.exe", "msedge.exe", "firefox.exe", "vlc.exe", "spotify.exe"]
+gpu = "power_saving"
+background = true

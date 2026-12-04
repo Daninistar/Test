@@ -1,0 +1,17 @@
+[profile]
+inherits = "adaptativo"
+description = "AAA (limitados por GPU): CPU justa, todo el margen térmico para la RX 6550M, RSR/AFMF disponibles"
+
+[adaptive]
+cpu_min_w = 15
+cpu_max_w = 35
+gpu_max_w = 80
+gpu_temp_target_c = 97
+
+[gpu.features]
+antilag = true
+rsr = false                # actívalo por juego si renderizas a 900p/720p
+rsr_sharp = 75
+afmf = false               # actívalo por juego (RX 6000 soportado desde Adrenalin 24.1)
+ris = true
+ris_sharp = 50

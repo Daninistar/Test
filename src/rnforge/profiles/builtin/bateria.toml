@@ -1,0 +1,30 @@
+[profile]
+inherits = "base"
+description = "Máxima autonomía: CPU a 12-20 W, dGPU limitada, ASPM agresivo, boost eficiente"
+
+[cpu]
+stapm_w = 12
+slow_w = 15
+fast_w = 20
+tctl_c = 75
+power_mode = "power-saving"
+
+[gpu]
+power_w = 30
+sclk_max_mhz = 1600
+profile_mode = "POWER_SAVING"
+
+[os.windows]
+epp = 80
+boost_mode = "efficient"
+proc_max = 99                  # 99% desactiva el boost por encima de base en Windows: gran ahorro
+core_parking_min = 0
+pcie_aspm = "max"
+switchable_gfx = "force_power_saving"
+
+[os.linux]
+epp = "power"
+boost = false
+platform_profile = "low-power"
+pcie_aspm = "powersupersave"
+igpu_dpm = "low"

@@ -1,0 +1,70 @@
+# rnforge - instalador para Windows 10/11 (ejecutar en PowerShell como Administrador)
+#   Set-ExecutionPolicy -Scope Process Bypass; .\scripts\install_windows.ps1
+param(
+    [switch]$NoTask,          # no registrar la tarea programada
+    [switch]$SkipBridge       # no compilar adlxbridge (sin control de la RX 6550M)
+)
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+$Vendor = Join-Path $Root "vendor"
+New-Item -ItemType Directory -Force -Path $Vendor | Out-Null
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { throw "Ejecuta este script como Administrador." }
+
+Write-Host "==> Python y dependencias"
+$py = (Get-Command python -ErrorAction SilentlyContinue)
+if (-not $py) { throw "Instala Python 3.11+ (winget install Python.Python.3.12)" }
+python -m pip install --upgrade pip | Out-Null
+python -m pip install -e "$Root[tui]"
+
+Write-Host "==> RyzenAdj (FlyGoat/RyzenAdj, ultima version)"
+$rel = Invoke-RestMethod "https://api.github.com/repos/FlyGoat/RyzenAdj/releases/latest"
+$asset = $rel.assets | Where-Object { $_.name -match "win.*\.zip$|\.zip$" } | Select-Object -First 1
+$zip = Join-Path $env:TEMP $asset.name
+Invoke-WebRequest $asset.browser_download_url -OutFile $zip
+$dst = Join-Path $Vendor "ryzenadj"
+Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
+Expand-Archive $zip -DestinationPath $dst
+$dll = Get-ChildItem -Recurse $dst -Filter libryzenadj.dll | Select-Object -First 1
+if (-not $dll) { throw "libryzenadj.dll no encontrada en el release" }
+[Environment]::SetEnvironmentVariable("RNFORGE_RYZENADJ", $dll.FullName, "Machine")
+Write-Host "    $($dll.FullName)"
+if (Get-ChildItem -Recurse $dst -Filter "WinRing0*" -ErrorAction SilentlyContinue) {
+    Write-Warning "Este release de RyzenAdj incluye el driver WinRing0 para acceder al SMU. Microsoft Defender
+lo detecta como 'VulnerableDriver:WinNT/Winring0' (CVE-2020-14979). Permitirlo es un riesgo de seguridad real
+(cualquier programa con admin podria abusar de el). Decide tu si lo aceptas; sin el, rnforge solo podra
+leer telemetria de CPU y aplicar los ajustes de Windows/GPU."
+}
+
+if (-not $SkipBridge) {
+    Write-Host "==> AMD ADLX SDK + adlxbridge"
+    $adlx = Join-Path $Vendor "ADLX"
+    if (-not (Test-Path $adlx)) { git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX $adlx }
+    $cmake = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmake) {
+        $src = Join-Path $Root "native\adlxbridge"
+        cmake -S $src -B "$src\build" -DADLX_ROOT="$adlx"
+        cmake --build "$src\build" --config Release
+        Copy-Item "$src\build\Release\adlxbridge.exe" $Vendor -Force
+        Write-Host "    adlxbridge.exe listo"
+    } else {
+        Write-Warning "cmake/Visual Studio Build Tools no encontrados: instala 'Desktop development with C++' y vuelve a ejecutar."
+    }
+}
+
+if (-not $NoTask) {
+    Write-Host "==> Tarea programada (al iniciar sesion, privilegios maximos)"
+    $pyw = (Get-Command pythonw).Source
+    $action = New-ScheduledTaskAction -Execute $pyw -Argument "-m rnforge daemon --log `"$env:ProgramData\rnforge\telemetry.jsonl`""
+    $trigger = New-ScheduledTaskTrigger -AtLogOn
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit 0
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive
+    Register-ScheduledTask -TaskName "rnforge" -Action $action -Trigger $trigger -Settings $settings `
+        -Principal $principal -Force | Out-Null
+    Write-Host "    Tarea 'rnforge' registrada. Iniciala ya con: Start-ScheduledTask rnforge"
+}
+
+Write-Host "`nListo. Siguiente paso: rnforge diagnose"

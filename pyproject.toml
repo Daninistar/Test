@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rnforge"
+version = "0.1.0"
+description = "Optimizador avanzado y adaptativo para AMD Ryzen 5 7535HS (Rembrandt-R, Zen 3+) + Radeon RX 6550M (Navi 24, RDNA2)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["psutil>=5.9"]
+
+[project.optional-dependencies]
+tui = ["rich>=13"]
+gpu-stress = ["pyopencl>=2023.1", "numpy>=1.26"]
+dev = ["pytest>=8", "rich>=13"]
+
+[project.scripts]
+rnforge = "rnforge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rnforge = ["profiles/builtin/*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

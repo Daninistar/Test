@@ -1,0 +1,22 @@
+[profile]
+inherits = "base"
+description = "Silencioso: 20 W CPU / 45 W GPU, temperaturas bajas para que el ventilador no suba"
+
+[cpu]
+stapm_w = 20
+slow_w = 25
+fast_w = 30
+tctl_c = 80
+
+[gpu]
+power_w = 45
+sclk_max_mhz = 2200
+
+[os.windows]
+epp = 50
+boost_mode = "efficient_aggressive"
+pcie_aspm = "moderate"
+
+[os.linux]
+epp = "balance_power"
+platform_profile = "quiet"

@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+vendor/
+native/adlxbridge/build/
+dist/
+*.jsonl

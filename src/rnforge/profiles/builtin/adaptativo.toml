@@ -1,0 +1,16 @@
+[profile]
+inherits = "rendimiento"
+description = "Adaptativo (recomendado para jugar): reparte en tiempo real el presupuesto térmico entre CPU y GPU según cuál sea el cuello de botella"
+
+[adaptive]
+enabled = true
+total_budget_w = 110       # CPU+GPU sostenido que tu chasis puede disipar (ajústalo con `rnforge calibrate`)
+cpu_min_w = 15
+cpu_max_w = 54
+gpu_min_w = 35
+gpu_max_w = 80
+cpu_temp_target_c = 88
+gpu_temp_target_c = 95
+fps_target = 0             # 0 = sin objetivo; p.ej. 60 -> modo eficiencia (mismos FPS, menos vatios)
+slew_up_w_s = 4
+slew_down_w_s = 8
