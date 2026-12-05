@@ -47,11 +47,22 @@ def check(snap: dict, age_s: float | None) -> list[tuple[str, str, str]]:
     tgt = snap.get("target", {}) or {}
     cpu = snap.get("cpu") or {}
 
+    errs = snap.get("backend_errors") or {}
+    cb = snap.get("cpu_bios") or {}
+
     # 3. CPU power limits really in the SMU?
-    if be.get("cpu") != "ryzenadj" and be.get("cpu") != "sim":
-        add("fail", "Límites de la CPU: NO se pueden aplicar",
-            "RyzenAdj no está disponible (¿Defender bloqueó WinRing0?, ¿no se ejecuta como administrador?). "
-            "El resto (GPU, ventiladores, Windows) sí funciona.")
+    if be.get("cpu") == "hp-bios":
+        if cb.get("ok") and cb.get("sent"):
+            add("ok", f"Límites de la CPU enviados a la BIOS de HP: PL1 {cb['sent'][0]} W / PL2 {cb['sent'][1]} W",
+                "Sin RyzenAdj no se puede leer el valor real del chip ni la temperatura de la CPU. "
+                "Motivo: " + _why_cpu(errs.get("cpu")))
+        elif cb.get("ok") is False:
+            add("fail", "Límites de la CPU: la BIOS de HP los rechazó",
+                f"{cb.get('error')}. RyzenAdj tampoco está disponible: {_why_cpu(errs.get('cpu'))}")
+        else:
+            add("info", "Límites de la CPU vía BIOS de HP: aún no enviados", "Espera unos segundos y repite")
+    elif be.get("cpu") not in ("ryzenadj", "sim"):
+        add("fail", "Límites de la CPU: NO se pueden aplicar", _why_cpu(errs.get("cpu")))
     else:
         want, got = tgt.get("cpu_stapm_w"), cpu.get("stapm_limit_w")
         if want is None or got is None:
@@ -79,8 +90,7 @@ def check(snap: dict, age_s: float | None) -> list[tuple[str, str, str]]:
             add("ok", f"RX 6550M controlada ({be['gpu']}), ahora dormida",
                 "Normal sin juego abierto: se despierta al jugar y entonces se aplican sus límites")
     else:
-        add("fail", "RX 6550M: sin control",
-            "No se encontró adlxbridge.exe o el driver de AMD (Adrenalin) no está instalado.")
+        add("fail", "RX 6550M: sin control", _why_gpu(errs.get("gpu")))
 
     # 5. HP Victus
     hp, want_hp = snap.get("hp"), snap.get("wanted_hp") or {}
@@ -95,7 +105,11 @@ def check(snap: dict, age_s: float | None) -> list[tuple[str, str, str]]:
             add("warn", "Modo térmico HP: no se pudo cambiar")
         rpm = hp.get("fan_rpm") or [0, 0]
         curve, wc = hp.get("fan_curve"), want_hp.get("fan_curve", "auto")
-        if hp.get("fan_emergency"):
+        if hp.get("fan_blind"):
+            add("warn", f"Ventiladores: automático de HP (la curva '{wc}' está en pausa)",
+                f"rnforge no puede leer la temperatura de la CPU sin RyzenAdj, así que no controla los "
+                f"ventiladores a ciegas. CPU {rpm[0]} rpm · GPU {rpm[1]} rpm")
+        elif hp.get("fan_emergency"):
             add("warn", f"Ventiladores AL MÁXIMO por temperatura alta ({rpm[0]}/{rpm[1]} rpm)")
         elif curve == wc or (wc == "auto" and curve == "auto"):
             add("ok", f"Ventiladores: curva '{curve}'", f"CPU {rpm[0]} rpm · GPU {rpm[1]} rpm")
@@ -116,6 +130,32 @@ def check(snap: dict, age_s: float | None) -> list[tuple[str, str, str]]:
     if ev:
         add("info", "Últimos eventos", "\n".join(ev[-5:]))
     return out
+
+
+def _why_cpu(e: str | None) -> str:
+    e = e or ""
+    low = e.lower()
+    if "not found" in low or "no se encontr" in low:
+        return ("No se encontró libryzenadj.dll. Vuelve a ejecutar scripts\\install_windows.ps1 "
+                "(si borraste C:\\rnforge, la carpeta vendor con RyzenAdj se borró con ella).")
+    if "winring" in low or "driver" in low or "init" in low:
+        return ("RyzenAdj no pudo cargar su driver WinRing0 (Defender / lista de drivers vulnerables lo "
+                f"bloquean). Detalle: {e}")
+    return f"RyzenAdj no disponible: {e or 'motivo desconocido'}"
+
+
+def _why_gpu(e: str | None) -> str:
+    e = e or ""
+    low = e.lower()
+    if "not found" in low:
+        return ("No se encontró adlxbridge.exe. Vuelve a ejecutar scripts\\install_windows.ps1 "
+                "(lo copia a C:\\rnforge\\vendor).")
+    if "init failed" in low:
+        return "ADLX no arrancó: instala o actualiza AMD Software: Adrenalin Edition. Detalle: " + e
+    if "exited" in low or not e:
+        return ("adlxbridge.exe se cerró al arrancar. Pruébalo a mano: "
+                "C:\\rnforge\\vendor\\adlxbridge.exe info" + (f" (detalle: {e})" if e else ""))
+    return "ADLX: " + e
 
 
 def render(items) -> str:

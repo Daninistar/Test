@@ -62,6 +62,7 @@ class FanState:
     levels: tuple[int, int] = (0, 0)
     last_sent: float = -1e9
     emergency: bool = False
+    blind: bool = False           # no CPU temperature: curve suspended, firmware in charge
 
 
 class FanController:
@@ -99,6 +100,22 @@ class FanController:
 
     def tick(self, t_cpu: float | None, t_gpu: float | None, now: float, dt: float) -> None:
         s = self.s
+        # Never drive the fans blind: without the CPU temperature (no RyzenAdj /
+        # SMU access) a custom curve could keep them slow while the chip cooks,
+        # and our emergency path could not fire. Hand control to the EC, which
+        # reads the real sensors, until the temperature comes back.
+        if t_cpu is None and s.mode == "curve" and not s.emergency:
+            if not s.blind:
+                s.blind = True
+                self.dev.set_fans_auto()
+                s.levels = (0, 0)
+                self.events.append("sin temperatura de la CPU: la curva se suspende y los ventiladores "
+                                   "quedan en automático de HP")
+            return
+        if s.blind:
+            s.blind = False
+            s.last_sent = -1e9
+            self.events.append("temperatura de la CPU disponible: curva de ventiladores reactivada")
         tc = t_cpu if t_cpu is not None else 50.0
         tg = t_gpu if t_gpu is not None else tc - 10.0
 
@@ -152,7 +169,8 @@ class FanController:
     def restore(self) -> None:
         """Back to firmware control, but only if *this* process took it: a short
         command (status, hp info) must not undo the fans of a running daemon."""
-        if self.s.mode == "auto" and not self.s.emergency:
+        if (self.s.mode == "auto" or self.s.blind) and not self.s.emergency:
+            self.s = FanState(mode=self.s.mode)
             return
         try:
             self.dev.set_fans_auto()

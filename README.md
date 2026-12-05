@@ -61,7 +61,9 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 .\scripts\install_windows.ps1
 python -m rnforge diagnose
 ```
-No borres ni muevas `C:\rnforge` después: la instalación apunta a esa carpeta.
+No borres ni muevas `C:\rnforge` después: la instalación apunta a esa carpeta. Para **actualizar** usa `.\scripts\update_windows.ps1` (descarga la última versión, conserva `vendor\` y tus ajustes, reinicia el daemon y ejecuta `verificar`).
+
+**Sin RyzenAdj** (Defender bloquea WinRing0): en una HP Victus rnforge envía los límites de la CPU por la BIOS de HP (como OMEN Gaming Hub), pero no puede leer la temperatura de la CPU, así que deja los ventiladores en el automático de HP en vez de aplicar curvas propias.
 Instala las dependencias de Python, descarga RyzenAdj, copia `adlxbridge.exe` y registra una tarea programada al iniciar sesión.
 
 > ⚠️ RyzenAdj en Windows usa el driver WinRing0, que Microsoft Defender marca como `VulnerableDriver:WinNT/Winring0` (CVE-2020-14979). Permitirlo es un riesgo real; sin él, rnforge sigue aplicando los ajustes de Windows y GPU pero no los límites/CO de la CPU.
@@ -199,7 +201,7 @@ src/rnforge/
 native/adlxbridge/       puente C++ a AMD ADLX
 ```
 
-Tests: `pip install -e .[dev] && pytest` (50 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner, protocolo BIOS de HP, curvas y keepalive de ventiladores).
+Tests: `pip install -e .[dev] && pytest` (52 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner, protocolo BIOS de HP, curvas y keepalive de ventiladores).
 
 ## Estado y limitaciones (honestas)
 

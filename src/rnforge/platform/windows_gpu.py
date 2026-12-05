@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .base import BackendError, GpuBackend, GpuCaps, GpuTelemetry
@@ -54,6 +55,9 @@ class AdlxBridge(GpuBackend):
             self.proc.stdin.write(line + "\n")
             self.proc.stdin.flush()
             out = self.proc.stdout.readline()
+        if not out:
+            time.sleep(0.2)
+            raise BackendError(f"adlxbridge exited (código {self.proc.poll()})")
         try:
             return json.loads(out)
         except ValueError:

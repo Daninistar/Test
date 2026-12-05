@@ -221,3 +221,43 @@ def test_heartbeat_and_verify(tmp_path):
     ro = dict(snap, backends=dict(snap["backends"], cpu="linux-readonly"))
     assert any(lvl == "fail" and "CPU" in t for lvl, t, _ in check(ro, 1.0))
     assert check({}, None)[0][0] == "fail"
+
+
+# ---------------------------------------------------------------- no RyzenAdj on Windows
+def test_fans_never_run_blind_without_cpu_temperature():
+    ec, fc = _ctl()
+    fc.tick(70, 60, now=0, dt=1)
+    assert ec.levels != [0, 0]
+    fc.tick(None, 60, now=5, dt=1)                   # CPU sensor lost
+    assert ec.levels == [0, 0] and fc.s.blind        # firmware back in charge
+    fc.tick(None, 60, now=200, dt=1)                 # no keepalive while blind
+    assert ec.levels == [0, 0]
+    fc.tick(70, 60, now=205, dt=1)
+    assert not fc.s.blind and ec.levels != [0, 0]
+
+
+def test_hp_bios_cpu_fallback():
+    from rnforge.platform.base import CpuPowerSetpoint
+    from rnforge.platform.linux_os import LinuxReadOnlyCpu
+    from rnforge.vendor.hp.cpu import HpBiosCpu
+    from rnforge.verify import check
+    clk = Clock()
+    ec = FakeEc(clock=clk)
+    cpu = HpBiosCpu(LinuxReadOnlyCpu(), HpBios(ec), clock=clk)
+    cpu.apply_power(CpuPowerSetpoint(30, 36, 44))
+    assert ec.pl[:2] == [30, 44] and cpu.sent == (30, 44)
+    n = len(ec.calls)
+    clk.t = 1
+    cpu.apply_power(CpuPowerSetpoint(31, 36, 44))    # tiny change, too soon: skipped
+    assert len(ec.calls) == n
+    cpu.apply_power(CpuPowerSetpoint(20, 25, 30))    # emergency-sized drop: immediate
+    assert ec.pl[:2] == [20, 30]
+    cpu.restore()
+    assert ec.pl[:2] == [0, 0]
+    snap = {"running": True, "pid": 1, "profile": "adaptativo",
+            "backends": {"cpu": "hp-bios", "gpu": "none", "vendor": "hp-victus"},
+            "backend_errors": {"cpu": "libryzenadj not found", "gpu": "adlxbridge.exe not found"},
+            "cpu_bios": {"sent": [30, 44], "ok": True, "error": None}}
+    items = check(snap, 1.0)
+    assert any(l == "ok" and "BIOS de HP" in t for l, t, _ in items)
+    assert any(l == "fail" and "install_windows" in d for l, t, d in items if "RX 6550M" in t)

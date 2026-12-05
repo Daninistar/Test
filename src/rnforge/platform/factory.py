@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .base import BackendError, CpuBackend, GpuBackend, GpuCaps, GpuTelemetry, OsTuner
 
@@ -43,8 +43,11 @@ class Backends:
     os: OsTuner
     machine: object | None = None       # SimMachine when simulating
     vendor: object | None = None        # laptop-specific layer (HpVictus)
+    errors: dict = field(default_factory=dict)   # why a backend fell back (shown by `verificar`)
 
     def close(self, restore_vendor: bool = True) -> None:
+        if restore_vendor and hasattr(self.cpu, "restore"):
+            self.cpu.restore()
         self.cpu.close()
         self.gpu.close()
         if self.vendor is not None:
@@ -80,10 +83,12 @@ def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: 
 
     cpu: CpuBackend
     gpu: GpuBackend = NullGpu()
+    errors: dict[str, str] = {}
     try:
         from .ryzenadj import RyzenAdj
         cpu = RyzenAdj()
     except (BackendError, OSError) as e:
+        errors["cpu"] = str(e)
         log.warning("RyzenAdj no disponible (%s): solo lectura de CPU", e)
         if sys.platform == "linux":
             from .linux_os import LinuxReadOnlyCpu
@@ -97,6 +102,7 @@ def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: 
             from .windows_gpu import AdlxBridge
             gpu = AdlxBridge()
         except (BackendError, OSError) as e:
+            errors["gpu"] = str(e)
             log.warning("ADLX no disponible (%s)", e)
         from .windows_os import WindowsOsTuner
         os_t: OsTuner = WindowsOsTuner() if not readonly else NullOs()
@@ -105,7 +111,15 @@ def make_backends(sim: bool = False, scenario: str = "aaa_gpu_bound", readonly: 
             from .linux_gpu import AmdgpuSysfs
             gpu = AmdgpuSysfs(writable=not readonly)
         except (FileNotFoundError, OSError) as e:
+            errors["gpu"] = str(e)
             log.warning("amdgpu sysfs no disponible (%s)", e)
         from .linux_os import LinuxOsTuner
         os_t = LinuxOsTuner() if not readonly else NullOs()
-    return Backends(cpu, gpu, os_t, vendor=_vendor(readonly))
+    vendor = _vendor(readonly)
+    from ..vendor.hp.bios import HpBios
+    if "cpu" in errors and vendor is not None and isinstance(vendor.dev, HpBios):
+        # no SMU access: steer PL1/PL2 through HP's BIOS instead (what OMEN Gaming Hub does)
+        from ..vendor.hp.cpu import HpBiosCpu
+        cpu = HpBiosCpu(cpu, vendor.dev)
+        log.warning("límites de CPU vía BIOS de HP (sin RyzenAdj)")
+    return Backends(cpu, gpu, os_t, vendor=vendor, errors=errors)

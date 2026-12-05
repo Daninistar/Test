@@ -305,7 +305,10 @@ class Daemon:
         c, g = self.status.cpu, self.status.gpu
         return {
             "running": running, "pid": os.getpid(), "wall": self.wall(),
-            "backends": self.b.describe(),
+            "backends": self.b.describe(), "backend_errors": dict(getattr(self.b, "errors", {}) or {}),
+            "cpu_bios": ({"sent": list(self.b.cpu.sent) if self.b.cpu.sent else None,
+                          "ok": self.b.cpu.last_ok, "error": self.b.cpu.last_error}
+                         if getattr(self.b.cpu, "name", "") == "hp-bios" else None),
             "profile": self.status.profile, "game": self.status.game, "state": self.status.state,
             "on_ac": self.status.on_ac, "safe_mode": self.status.safe_mode,
             "drift_reverts": self.status.drift_reverts, "emergencies": self.status.emergencies,
