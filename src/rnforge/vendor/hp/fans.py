@@ -150,6 +150,10 @@ class FanController:
             s.last_sent = now
 
     def restore(self) -> None:
+        """Back to firmware control, but only if *this* process took it: a short
+        command (status, hp info) must not undo the fans of a running daemon."""
+        if self.s.mode == "auto" and not self.s.emergency:
+            return
         try:
             self.dev.set_fans_auto()
         finally:

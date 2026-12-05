@@ -84,6 +84,28 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_verify(args) -> int:
+    """Is everything applied? Reads the running daemon's live.json (never
+    touches the hardware, so it is safe to run while the daemon works)."""
+    from .verify import check, render
+    if getattr(args, "sim", None):
+        from .daemon.service import Daemon, DaemonConfig
+        b = _backends(args)
+        clk = [0.0]
+        d = Daemon(b, DaemonConfig(), clock=lambda: clk[0], wall=lambda: 1e9 + clk[0],
+                   sleeper=lambda s: clk.__setitem__(0, clk[0] + s), games=[], ac_probe=lambda: True)
+        d.run(duration_s=60)
+        snap, age = d.snapshot(running=True), 0.0
+        b.close()
+    else:
+        from .state import Store
+        snap = Store("live").load()
+        age = (time.time() - snap["wall"]) if snap.get("wall") else None
+    items = check(snap, age)
+    print(render(items))
+    return 0 if all(i[0] != "fail" for i in items) else 1
+
+
 def cmd_profiles(args) -> int:
     from .profiles.profiles import list_profiles
     for name, desc in list_profiles().items():
@@ -119,6 +141,9 @@ def cmd_apply(args) -> int:
 def cmd_daemon(args) -> int:
     b = _backends(args)
     d = _daemon(args, b)
+    if b.machine is None:                      # the real daemon publishes live.json
+        from .state import Store
+        d.live = Store("live")
     on_tick = None
     if args.tui:
         try:
@@ -367,6 +392,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("detect", help="detecta el hardware"); sp.set_defaults(fn=cmd_detect)
     sp = sub.add_parser("diagnose", help="comprobaciones específicas 7535HS/6550M"); sp.set_defaults(fn=cmd_diagnose)
     sp = sub.add_parser("status", help="telemetría puntual"); sim_arg(sp); sp.set_defaults(fn=cmd_status)
+    sp = sub.add_parser("verificar", aliases=["check"], help="¿está todo aplicado? (lee el daemon en marcha)")
+    sim_arg(sp); sp.set_defaults(fn=cmd_verify)
     sp = sub.add_parser("profiles", help="lista perfiles"); sp.set_defaults(fn=cmd_profiles)
     sp = sub.add_parser("show", help="muestra un perfil resuelto"); sp.add_argument("profile"); sp.set_defaults(fn=cmd_show)
 

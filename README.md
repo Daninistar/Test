@@ -88,7 +88,14 @@ rnforge reset                         # CO=0 y GPU de fábrica
 rnforge safe-mode --clear
 ```
 
-Orden recomendado: `diagnose` → `tune-co` → `tune-gpu` → `daemon`. Los perfiles usan `"tuned"` para tomar automáticamente tus resultados.
+### ¿Cómo sé que está todo aplicado?
+
+```powershell
+python -m rnforge verificar
+```
+Lee el estado que el daemon publica cada 2 s (`%ProgramData%\rnforge\live.json`), sin tocar el hardware, y muestra una lista `[OK] / [AVISO] / [FALLO]`: daemon en marcha, perfil activo, límite de la CPU pedido vs. el que tiene realmente el chip, control de la RX 6550M, modo térmico y curva de ventiladores de HP, modo seguro y emergencias. Termina con «Todo aplicado correctamente» (código de salida 0) o con el número de fallos. Para verlo en vivo: `python -m rnforge daemon --tui` (con la tarea programada parada).
+
+Orden recomendado: `diagnose` → `tune-co` → `tune-gpu` → `daemon` → `verificar`. Los perfiles usan `"tuned"` para tomar automáticamente tus resultados.
 
 ### Perfiles incluidos
 | Perfil | CPU (STAPM/slow/fast) | GPU | Para qué |
@@ -192,7 +199,7 @@ src/rnforge/
 native/adlxbridge/       puente C++ a AMD ADLX
 ```
 
-Tests: `pip install -e .[dev] && pytest` (48 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner, protocolo BIOS de HP, curvas y keepalive de ventiladores).
+Tests: `pip install -e .[dev] && pytest` (50 tests: codificación CO, parseo de amdgpu, PID, árbitro, demonio completo en simulación, recuperación tras cuelgue del tuner, protocolo BIOS de HP, curvas y keepalive de ventiladores).
 
 ## Estado y limitaciones (honestas)
 

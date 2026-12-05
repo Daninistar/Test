@@ -192,3 +192,32 @@ def test_linux_hwmon(tmp_path):
     assert (hw / "pwm1_enable").read_text().strip() == "0"
     dev.set_fans_auto()
     assert (hw / "pwm1_enable").read_text().strip() == "2"
+
+
+# ---------------------------------------------------------------- verificar / live.json
+def test_short_command_does_not_undo_daemon_fans():
+    ec = FakeEc()
+    bios = HpBios(ec)
+    fc = FanController(bios, bios.fan_table())
+    fc.restore()                                   # never took control -> touches nothing
+    assert not any(c[1] == Q_FAN_LEVEL_SET for c in ec.calls)
+
+
+def test_heartbeat_and_verify(tmp_path):
+    from rnforge.state import Store
+    from rnforge.verify import check
+    b, d, c = _daemon("adaptativo")
+    d.live = Store("live", root=tmp_path)
+    d.run(duration_s=30)
+    snap = d.live.load()
+    assert snap["running"] and snap["profile"] == "adaptativo" and snap["hp"]["fan_curve"] == "juego"
+    items = check(snap, age_s=1.0)
+    assert all(lvl != "fail" for lvl, *_ in items)
+    assert any("Modo térmico HP: Rendimiento" in t for _, t, _ in items)
+    # stale heartbeat / stopped daemon / no RyzenAdj are reported as failures
+    assert check(snap, age_s=60)[0][0] == "fail"
+    d.shutdown()
+    assert d.live.load()["running"] is False
+    ro = dict(snap, backends=dict(snap["backends"], cpu="linux-readonly"))
+    assert any(lvl == "fail" and "CPU" in t for lvl, t, _ in check(ro, 1.0))
+    assert check({}, None)[0][0] == "fail"

@@ -20,7 +20,7 @@ from ..hardware.specs import PLATFORM
 from ..platform.base import CpuPowerSetpoint, CpuTelemetry, GpuTelemetry
 from ..platform.factory import Backends
 from ..profiles import profiles as P
-from ..state import Sentinel, Tuned
+from ..state import Sentinel, Store, Tuned
 from .process_watch import GameWatcher, Match, on_ac_power, throttle_background
 
 log = logging.getLogger("rnforge")
@@ -31,6 +31,7 @@ EMERGENCY_HOLD_S = 30.0
 STABILITY_CONFIRM_S = 900.0      # 15 min without errors -> risky settings confirmed
 DRIFT_TOLERANCE_W = 0.75
 REFRESH_EVERY_S = 30.0           # re-assert limits even if unchanged
+HEARTBEAT_S = 2.0                # live.json for `rnforge verificar`
 
 
 @dataclass
@@ -68,7 +69,7 @@ class Daemon:
     def __init__(self, backends: Backends, cfg: DaemonConfig | None = None, *,
                  clock=time.monotonic, wall=time.time, sleeper=time.sleep,
                  tuned: Tuned | None = None, sentinel: Sentinel | None = None,
-                 games: list[dict] | None = None, ac_probe=on_ac_power):
+                 games: list[dict] | None = None, ac_probe=on_ac_power, live: Store | None = None):
         self.b = backends
         self.cfg = cfg or DaemonConfig()
         self.clock, self.wall, self.sleeper = clock, wall, sleeper
@@ -89,6 +90,8 @@ class Daemon:
         self._bg_throttled: list[int] = []
         self._warned: set[str] = set()
         self._log_fh = open(self.cfg.log_path, "a", encoding="utf-8") if self.cfg.log_path else None
+        self.live = live
+        self._last_beat = -1e9
 
         crashed = self.sentinel.crashed_last_time()
         if crashed:
@@ -272,6 +275,10 @@ class Daemon:
             self._risky_armed_at = None
             self.status.event("ajustes de undervolt confirmados estables (15 min)", now)
 
+        if self.live is not None and now - self._last_beat >= HEARTBEAT_S:
+            self._last_beat = now
+            self._try(lambda: self.live.save(self.snapshot(running=True)))
+
         if self._log_fh:
             rec = {"t": round(now, 2), "profile": self.status.profile, "state": state.value,
                    "cpu": {k: v for k, v in cpu.to_dict().items() if k not in ("core_v", "core_w")},
@@ -280,6 +287,37 @@ class Daemon:
                 rec["setpoint"] = {"cpu_w": self.status.last.cpu.stapm_w, "gpu_w": self.status.last.gpu_w,
                                    "budget": self.status.last.budget_w, "notes": self.status.last.notes}
             self._log_fh.write(json.dumps(rec) + "\n")
+
+    def targets(self) -> dict:
+        """What the daemon is currently asking the hardware for."""
+        if now_emerg := (self._emergency_until > 0 and self.clock() < self._emergency_until):
+            return {"cpu_stapm_w": 20.0, "gpu_w": 40.0, "emergency": True}
+        if self.arbiter and self.status.last:
+            return {"cpu_stapm_w": self.status.last.cpu.stapm_w, "gpu_w": self.status.last.gpu_w,
+                    "adaptive": True, "emergency": now_emerg}
+        sp = self.static_sp
+        return {"cpu_stapm_w": PLATFORM.cpu_limits.stapm_w.clamp(sp.stapm_w) if sp else None,
+                "gpu_w": self.profile.get("gpu", {}).get("power_w"), "adaptive": bool(self.arbiter),
+                "emergency": now_emerg}
+
+    def snapshot(self, running: bool) -> dict:
+        import os
+        c, g = self.status.cpu, self.status.gpu
+        return {
+            "running": running, "pid": os.getpid(), "wall": self.wall(),
+            "backends": self.b.describe(),
+            "profile": self.status.profile, "game": self.status.game, "state": self.status.state,
+            "on_ac": self.status.on_ac, "safe_mode": self.status.safe_mode,
+            "drift_reverts": self.status.drift_reverts, "emergencies": self.status.emergencies,
+            "wanted_hp": self.profile.get("hp", {}),
+            "target": self.targets(),
+            "cpu": {"stapm_limit_w": c.stapm_limit_w, "fast_limit_w": c.fast_limit_w,
+                    "slow_limit_w": c.slow_limit_w, "tctl_c": c.tctl_c, "socket_w": c.socket_w} if c else None,
+            "gpu": {"active": g.active, "power_w": g.power_w, "junction_c": g.junction_c,
+                    "fps": g.fps} if g else None,
+            "hp": self.b.vendor.live() if self.b.vendor is not None and hasattr(self.b.vendor, "live") else None,
+            "events": self.status.events[-10:],
+        }
 
     def _enforce_static(self, cpu: CpuTelemetry, now: float) -> None:
         """OEM firmware (HP Omen/Victus, Lenovo, ASUS) periodically rewrites
@@ -368,6 +406,8 @@ class Daemon:
         self._on_game_stop(self.clock())
         if self.b.vendor is not None:
             self._try(self.b.vendor.restore)
+        if self.live is not None:
+            self._try(lambda: self.live.save(self.snapshot(running=False)))
         if self._log_fh:
             self._log_fh.close()
             self._log_fh = None

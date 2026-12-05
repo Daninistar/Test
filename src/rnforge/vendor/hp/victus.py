@@ -167,6 +167,13 @@ class HpVictus:
         ev, self.fans.events = self.fans.events, []
         return ev
 
+    def live(self) -> dict:
+        c = self.fans.curve
+        return {"thermal_mode": self._mode, "fan_mode": self.fans.s.mode,
+                "fan_curve": c.name if (c and self.fans.s.mode == "curve") else self.fans.s.mode,
+                "fan_rpm": list(self.fan_rpm), "fan_emergency": self.fans.s.emergency,
+                "bios_pl_synced": self._bios_pl_synced}
+
     def emergency(self) -> None:
         try:
             self.dev.set_max_fan(True)

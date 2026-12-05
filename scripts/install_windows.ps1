@@ -82,4 +82,6 @@ if (-not $NoTask) {
 Write-Host "`nListo. Siguiente paso (en esta misma ventana):"
 Write-Host "    python -m rnforge diagnose"
 Write-Host "    python -m rnforge hp info"
+Write-Host "    Start-ScheduledTask rnforge      # arranca el optimizador (luego se inicia solo al encender)"
+Write-Host "    python -m rnforge verificar      # comprueba que todo esta aplicado"
 Write-Host "(el comando corto 'rnforge' funciona al abrir una ventana nueva de PowerShell)"
